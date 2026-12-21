@@ -1,0 +1,37 @@
+name: OpenSSF Criticality report
+on:
+  workflow_dispatch:
+  push:
+    branches: [criticality-report, main]
+    paths: ['.github/workflows/criticality.yml']
+
+permissions:
+  contents: read
+  issues: read
+  pull-requests: read
+
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Install pinned OpenSSF CLI
+        run: |
+          go install github.com/ossf/criticality_score/v2/cmd/criticality_score@0e76c6a99d865dddcbd89dff4117f0a54b1abfb8
+      - name: Report public repository signals
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_AUTH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          "$(go env GOPATH)/bin/criticality_score" -depsdev-disable -scoring-column default_score "https://github.com/$GITHUB_REPOSITORY" | tee report.txt
+          awk '
+            $1 == "default_score:" && $2 ~ /^[0-9]+([.][0-9]+)?$/ && $2 <= 1 {
+              found = 1
+              print "## OpenSSF Criticality estimate"
+              print "Score **" $2 "** is " ($2 >= 0.4 ? "at or above" : "below") " the 0.4 target."
+              print ""
+              print "Uses public GitHub signals without deps.dev. This estimate does not establish program eligibility."
+            }
+            END { if (!found) exit 1 }
+          ' report.txt >> "$GITHUB_STEP_SUMMARY"
